@@ -1,25 +1,42 @@
-import time
+"""Regression tests for the route-planning algorithms."""
 
-# Import the A* function and variables from the main file
-from A_star_search import astar, graph, weights, heuristic
+import unittest
 
-def simulate_path(path, visit_order, optimal_path, tot_cost):
-    print("\n Truck traveling...\n")
-    for node in path:
-        print(f"Car is now at: {node}")
-        time.sleep(0.5)  # Reduced sleep for faster demonstration
-    print("\nDestination reached!")
-
-    print("\nVisited Order:", visit_order)
-    print("Optimal Path:", optimal_path)
-    print("Total Cost:", tot_cost)
+from A_star_search import (
+    GRAPH,
+    HEURISTIC_TO_COLIGNY,
+    WEIGHTS,
+    astar,
+    dijkstra,
+    get_cost,
+)
 
 
-# Run the A* algorithm
-start = "Disaneng"
-goal = "Coligny"
+class RouteOptimizerTests(unittest.TestCase):
+    def test_expected_route_and_cost(self):
+        path, _, cost = astar(
+            GRAPH, WEIGHTS, HEURISTIC_TO_COLIGNY, "Disaneng", "Coligny"
+        )
+        self.assertEqual(
+            path,
+            ["Disaneng", "Mahikeng", "Bakerville", "Lichtenburg", "Coligny"],
+        )
+        self.assertEqual(cost, 110)
 
-path, visited_order, total_cost = astar(graph, weights, heuristic, start, goal)
+    def test_astar_matches_dijkstra_baseline(self):
+        a_path, _, a_cost = astar(
+            GRAPH, WEIGHTS, HEURISTIC_TO_COLIGNY, "Disaneng", "Coligny"
+        )
+        d_path, _, d_cost = dijkstra(GRAPH, WEIGHTS, "Disaneng", "Coligny")
+        self.assertEqual((a_path, a_cost), (d_path, d_cost))
 
-# Call the simulation with correct parameters
-simulate_path(path, visited_order, path, total_cost)
+    def test_undirected_weight_lookup(self):
+        self.assertEqual(get_cost("Mahikeng", "Disaneng", WEIGHTS), 25)
+
+    def test_unknown_destination_is_rejected(self):
+        with self.assertRaises(ValueError):
+            dijkstra(GRAPH, WEIGHTS, "Disaneng", "Unknown")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
