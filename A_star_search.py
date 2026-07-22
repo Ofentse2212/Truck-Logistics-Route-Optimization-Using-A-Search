@@ -1,9 +1,8 @@
+"""A* and Dijkstra route planning for a simplified North West road network."""
+
 import heapq
 
-# ============================================================
-# GRAPH - Complete adjacency list for Mahikeng Local Municipality
-# ============================================================
-graph = {
+GRAPH = {
     "Disaneng": ["Mahikeng", "Madibogo"],
     "Mahikeng": ["Disaneng", "Mmabatho", "Slurry", "Bakerville", "Madibogo"],
     "Mmabatho": ["Mahikeng", "Slurry"],
@@ -19,10 +18,7 @@ graph = {
     "Madibogo": ["Disaneng", "Mahikeng", "Sannieshof"],
 }
 
-# ============================================================
-# WEIGHTS - Distance between areas in km
-# ============================================================
-weights = {
+WEIGHTS = {
     ("Disaneng", "Mahikeng"): 25,
     ("Disaneng", "Madibogo"): 35,
     ("Mahikeng", "Mmabatho"): 10,
@@ -39,13 +35,10 @@ weights = {
     ("Coligny", "Ottosdal"): 35,
     ("Ottosdal", "Sannieshof"): 25,
     ("Sannieshof", "Delareyville"): 30,
-    ("Madibogo", "Sannieshof"): 35
+    ("Madibogo", "Sannieshof"): 35,
 }
 
-# ============================================================
-# HEURISTIC - Estimated distance to goal (Coligny)
-# ============================================================
-heuristic = {
+HEURISTIC_TO_COLIGNY = {
     "Disaneng": 70,
     "Mahikeng": 50,
     "Mmabatho": 55,
@@ -61,81 +54,87 @@ heuristic = {
     "Madibogo": 60,
 }
 
-# ============================================================
-# VALIDATION - Check that all nodes have heuristics
-# ============================================================
-for node in graph:
-    if node not in heuristic:
-        raise ValueError("MISSING HEURISTIC for node: " + node)
+# Backwards-compatible names used by the original practical.
+graph = GRAPH
+weights = WEIGHTS
+heuristic = HEURISTIC_TO_COLIGNY
 
-# ============================================================
-# GET COST - Undirected edge cost lookup
-# ============================================================
-def get_cost(a, b, weights):
-    if (a, b) in weights:
-        return weights[(a, b)]
-    elif (b, a) in weights:
-        return weights[(b, a)]
-    else:
-        raise ValueError("No weight found between '" + a + "' and '" + b + "'")
 
-# ============================================================
-# A* SEARCH ALGORITHM
-# ============================================================
-def astar(graph, weights, heuristic, start, goal):
-    open_set = []
-    heapq.heappush(open_set, (heuristic[start], start))
+def get_cost(a, b, edge_weights):
+    """Return an undirected edge cost."""
+    try:
+        return edge_weights[(a, b)]
+    except KeyError:
+        try:
+            return edge_weights[(b, a)]
+        except KeyError as exc:
+            raise ValueError(f"No weight found between {a!r} and {b!r}") from exc
 
+
+def reconstruct_path(came_from, current):
+    path = [current]
+    while current in came_from:
+        current = came_from[current]
+        path.append(current)
+    return list(reversed(path))
+
+
+def astar(network, edge_weights, estimates, start, goal):
+    """Return (path, visited_order, cost) using A* search."""
+    if start not in network or goal not in network:
+        raise ValueError("Start and goal must both exist in the graph")
+    missing = set(network) - set(estimates)
+    if missing:
+        raise ValueError(f"Missing heuristic values for: {sorted(missing)}")
+
+    frontier = [(estimates[start], 0, start)]
     came_from = {}
-    g_score = {node: float("inf") for node in graph}
-    g_score[start] = 0
-
-    f_score = {node: float("inf") for node in graph}
-    f_score[start] = heuristic[start]
-
+    best_cost = {node: float("inf") for node in network}
+    best_cost[start] = 0
     visited_order = []
 
-    while open_set:
-        _, current = heapq.heappop(open_set)
+    while frontier:
+        _, queued_cost, current = heapq.heappop(frontier)
+        if queued_cost != best_cost[current]:
+            continue
 
-        if current not in visited_order:
-            visited_order.append(current)
-
+        visited_order.append(current)
         if current == goal:
-            path = [current]
-            while current in came_from:
-                current = came_from[current]
-                path.append(current)
-            path.reverse()
-            return path, visited_order, g_score[goal]
+            return reconstruct_path(came_from, current), visited_order, best_cost[goal]
 
-        for neighbor in graph[current]:
-            cost = get_cost(current, neighbor, weights)
-            tentative_g = g_score[current] + cost
-
-            if tentative_g < g_score[neighbor]:
+        for neighbor in network[current]:
+            candidate = best_cost[current] + get_cost(current, neighbor, edge_weights)
+            if candidate < best_cost[neighbor]:
                 came_from[neighbor] = current
-                g_score[neighbor] = tentative_g
-                f_score[neighbor] = tentative_g + heuristic[neighbor]
-                heapq.heappush(open_set, (f_score[neighbor], neighbor))
+                best_cost[neighbor] = candidate
+                priority = candidate + estimates[neighbor]
+                heapq.heappush(frontier, (priority, candidate, neighbor))
 
     return None, visited_order, float("inf")
 
-# ============================================================
-# RUN
-# ============================================================
-start = "Disaneng"
-goal = "Coligny"
 
-path, visited_order, total_cost = astar(graph, weights, heuristic, start, goal)
+def dijkstra(network, edge_weights, start, goal):
+    """Use a zero heuristic as a correctness baseline."""
+    return astar(network, edge_weights, {node: 0 for node in network}, start, goal)
 
-print("=" * 55)
-print("   A* SEARCH RESULTS - TRUCK LOGISTICS")
-print("=" * 55)
-print("Start: " + start)
-print("Goal:  " + goal)
-print("-" * 55)
-print("Optimal Path: " + " -> ".join(path))
-print("Visited Order: " + " -> ".join(visited_order))
-print("Total Cost: " + str(total_cost) + " km")
-print("=" * 55)
+
+def main():
+    start, goal = "Disaneng", "Coligny"
+    path, visited_order, total_cost = astar(
+        GRAPH, WEIGHTS, HEURISTIC_TO_COLIGNY, start, goal
+    )
+    baseline_path, _, baseline_cost = dijkstra(GRAPH, WEIGHTS, start, goal)
+
+    print("=" * 55)
+    print("A* SEARCH RESULTS - TRUCK LOGISTICS")
+    print("=" * 55)
+    print(f"Start: {start}")
+    print(f"Goal:  {goal}")
+    print(f"Optimal path: {' -> '.join(path)}")
+    print(f"Visited order: {' -> '.join(visited_order)}")
+    print(f"Total cost: {total_cost} km")
+    print(f"Dijkstra check: {baseline_cost} km via {' -> '.join(baseline_path)}")
+
+
+if __name__ == "__main__":
+    main()
